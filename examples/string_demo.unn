@@ -1,0 +1,7 @@
+write("HELLO", 5);
+write("WORLD", 5);
+write("FROM", 4);
+write("UNNAMED", 7);
+write("LANG", 4);
+
+exit(0);

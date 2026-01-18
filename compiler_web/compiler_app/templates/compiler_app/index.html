@@ -1,0 +1,518 @@
+{% extends "compiler_app/base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-5">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i class="bi bi-file-code"></i> Source Code</h5>
+                <div>
+                    <button class="btn btn-sm btn-outline-secondary" id="loadExamplesBtn">
+                        <i class="bi bi-collection"></i> Examples
+                    </button>
+                    <button class="btn btn-sm btn-outline-primary" id="analyzeBtn">
+                        <i class="bi bi-search"></i> Analyze
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <textarea id="codeEditor" class="code-editor" placeholder="Enter your C/C++ code here...">#include &lt;stdio.h&gt;
+
+int main() {
+    int i = 0;
+    while(i != 10) {
+        printf("%d\n", i);
+        i++;
+    }
+    return 0;
+}</textarea>
+            </div>
+        </div>                                                                                                                                                                                                                                                                                  
+    </div>
+    
+    <div class="col-md-7">
+        <div id="analysisStatus"></div>
+        
+        <!-- Lexical Analysis -->
+        <div id="lexicalAnalysis" class="output-section" style="display: none;">
+            <div class="output-title">
+                <i class="bi bi-list-ul"></i> Lexical Analysis (Tokenization)
+                <span class="badge bg-info ms-2" id="tokenCount"></span>
+            </div>
+            <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
+                <table class="table table-sm table-striped">
+                    <thead class="table-dark sticky-top">
+                        <tr>
+                            <th>#</th>
+                            <th>Type</th>
+                            <th>Value</th>
+                            <th>Line</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tokensTable">
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        
+        <!-- Syntax Analysis -->
+        <div id="syntaxAnalysis" class="output-section" style="display: none;">
+            <div class="output-title">
+                <i class="bi bi-diagram-3"></i> Syntax Analysis (Parse Tree)
+            </div>
+            <div id="parseTreeContainer" style="overflow: auto; max-height: 600px; border: 1px solid #dee2e6; border-radius: 5px; background: #f8f9fa;">
+                <svg id="parseTreeSvg" style="width: 100%; height: 100%;"></svg>
+            </div>
+        </div>
+        
+        <!-- Semantic Analysis -->
+        <div id="semanticAnalysis" class="output-section" style="display: none;">
+            <div class="output-title">
+                <i class="bi bi-shield-check"></i> Semantic Analysis
+            </div>
+            <div id="semanticContent">
+                <div id="variablesSection" style="margin-bottom: 15px;">
+                    <h6><i class="bi bi-tag"></i> Variables</h6>
+                    <div id="variablesList"></div>
+                </div>
+                <div id="semanticErrorsSection">
+                    <h6><i class="bi bi-exclamation-triangle"></i> Semantic Errors</h6>
+                    <div id="semanticErrorsList"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Examples Modal -->
+<div class="modal fade" id="examplesModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Example Programs</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="list-group" id="examplesList">
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    .token-type {
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 3px;
+        font-size: 0.85em;
+    }
+    .token-keyword { background-color: #cfe2ff; color: #084298; }
+    .token-identifier { background-color: #d1e7dd; color: #0f5132; }
+    .token-int_literal { background-color: #fff3cd; color: #856404; }
+    .token-operator { background-color: #f8d7da; color: #842029; }
+    .token-separator { background-color: #e2e3e5; color: #41464b; }
+    .token-comparator { background-color: #d0bfff; color: #5a189a; }
+    .token-string_literal { background-color: #cff4fc; color: #055160; }
+    
+    .node circle {
+        fill: #fff;
+        stroke: #0d6efd;
+        stroke-width: 2px;
+    }
+    .node text {
+        font: 12px sans-serif;
+        fill: #333;
+    }
+    .node--internal circle {
+        fill: #cfe2ff;
+    }
+    .node--internal text {
+        font-weight: 600;
+    }
+    .link {
+        fill: none;
+        stroke: #6c757d;
+        stroke-width: 2px;
+    }
+    .node-label {
+        font-size: 11px;
+        font-weight: 600;
+    }
+    .node-type {
+        font-size: 9px;
+        fill: #6c757d;
+        font-style: italic;
+    }
+    
+    .variable-item {
+        background-color: #f8f9fa;
+        padding: 8px;
+        margin: 5px 0;
+        border-radius: 5px;
+        border-left: 3px solid #0d6efd;
+    }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Get CSRF token from cookie
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+    
+    // Initialize CodeMirror with C/C++ mode
+    const editor = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
+        lineNumbers: true,
+        mode: 'text/x-csrc',
+        theme: 'monokai',
+        indentUnit: 4,
+        indentWithTabs: false,
+        lineWrapping: true
+    });
+    
+    // Analyze button handler
+    document.getElementById('analyzeBtn').addEventListener('click', function() {
+        analyzeCode();
+    });
+    
+    // Load examples button handler
+    document.getElementById('loadExamplesBtn').addEventListener('click', function() {
+        loadExamples();
+    });
+    
+    function analyzeCode() {
+        const code = editor.getValue();
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const statusDiv = document.getElementById('analysisStatus');
+        
+        // Disable button and show loading
+        analyzeBtn.disabled = true;
+        analyzeBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Analyzing...';
+        
+        // Clear previous outputs
+        statusDiv.innerHTML = '';
+        document.getElementById('lexicalAnalysis').style.display = 'none';
+        document.getElementById('syntaxAnalysis').style.display = 'none';
+        document.getElementById('semanticAnalysis').style.display = 'none';
+        
+        // Create form data
+        const formData = new FormData();
+        formData.append('code', code);
+        const csrftoken = getCookie('csrftoken');
+        formData.append('csrfmiddlewaretoken', csrftoken);
+        
+        // Send analysis request
+        fetch('/compile/', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            analyzeBtn.disabled = false;
+            analyzeBtn.innerHTML = '<i class="bi bi-search"></i> Analyze';
+            
+            // Display status
+            if (data.success) {
+                statusDiv.innerHTML = '<div class="success-message"><i class="bi bi-check-circle"></i> Analysis completed successfully!</div>';
+                
+                // Show Lexical Analysis
+                if (data.lexical_analysis && data.lexical_analysis.tokens) {
+                    displayLexicalAnalysis(data.lexical_analysis);
+                }
+                
+                // Show Syntax Analysis
+                if (data.syntax_analysis && data.syntax_analysis.ast) {
+                    displaySyntaxAnalysis(data.syntax_analysis.ast);
+                }
+                
+                // Show Semantic Analysis
+                if (data.semantic_analysis) {
+                    displaySemanticAnalysis(data.semantic_analysis);
+                }
+            } else {
+                statusDiv.innerHTML = '<div class="error-message"><i class="bi bi-x-circle"></i> Analysis failed!</div>';
+                
+                // Show errors
+                if (data.errors && data.errors.length > 0) {
+                    data.errors.forEach(error => {
+                        statusDiv.innerHTML += `<div class="error-message">${escapeHtml(error)}</div>`;
+                    });
+                }
+            }
+        })
+        .catch(error => {
+            analyzeBtn.disabled = false;
+            analyzeBtn.innerHTML = '<i class="bi bi-search"></i> Analyze';
+            statusDiv.innerHTML = `<div class="error-message">Error: ${escapeHtml(error.message)}</div>`;
+        });
+    }
+    
+    function displayLexicalAnalysis(lexicalData) {
+        const tokens = lexicalData.tokens || [];
+        const tableBody = document.getElementById('tokensTable');
+        const tokenCount = document.getElementById('tokenCount');
+        
+        tokenCount.textContent = `${tokens.length} tokens`;
+        tableBody.innerHTML = '';
+        
+        tokens.forEach((token, index) => {
+            const row = document.createElement('tr');
+            // Normalize token type for CSS class (handle INT_LITERAL, STRING_LITERAL, etc.)
+            let typeClass = token.type.toLowerCase();
+            // Map token types to CSS classes
+            if (typeClass === 'int_literal') typeClass = 'int';
+            else if (typeClass === 'string_literal') typeClass = 'string';
+            else if (typeClass === 'comparator') typeClass = 'comparator';
+            const cssClass = `token-${typeClass}`;
+            row.innerHTML = `
+                <td>${index + 1}</td>
+                <td><span class="token-type ${cssClass}">${escapeHtml(token.type)}</span></td>
+                <td><code>${escapeHtml(token.value)}</code></td>
+                <td>${token.line || 0}</td>
+            `;
+            tableBody.appendChild(row);
+        });
+        
+        document.getElementById('lexicalAnalysis').style.display = 'block';
+    }
+    
+    function displaySyntaxAnalysis(ast) {
+        const container = document.getElementById('parseTreeContainer');
+        const svg = d3.select('#parseTreeSvg');
+        svg.selectAll('*').remove();
+        
+        if (!ast) {
+            document.getElementById('syntaxAnalysis').style.display = 'block';
+            return;
+        }
+        
+        // Convert AST to D3 hierarchy format
+        const root = convertASTToD3Hierarchy(ast);
+        
+        // Calculate tree depth for proper sizing
+        function getTreeDepth(node, depth = 0) {
+            if (!node.children || node.children.length === 0) return depth;
+            let maxDepth = depth;
+            node.children.forEach(child => {
+                if (child) {
+                    maxDepth = Math.max(maxDepth, getTreeDepth(child, depth + 1));
+                }
+            });
+            return maxDepth;
+        }
+        
+        const treeDepth = getTreeDepth(root);
+        const width = Math.max(1000, container.clientWidth || 1000);
+        const height = Math.max(500, (treeDepth + 1) * 120);
+        
+        svg.attr('width', width)
+           .attr('height', height);
+        
+        // Create tree layout (swapped dimensions for vertical layout)
+        const tree = d3.tree()
+            .size([width - 250, height - 60]);
+        
+        const rootNode = d3.hierarchy(root);
+        tree(rootNode);
+        
+        // Create links (vertical layout - top to bottom)
+        const links = svg.append('g')
+            .attr('class', 'links')
+            .selectAll('path')
+            .data(rootNode.links())
+            .enter().append('path')
+            .attr('class', 'link')
+            .attr('d', d3.linkVertical()
+                .x(d => d.x + 125)
+                .y(d => d.y + 30));
+        
+        // Create nodes (vertical layout)
+        const nodes = svg.append('g')
+            .attr('class', 'nodes')
+            .selectAll('g')
+            .data(rootNode.descendants())
+            .enter().append('g')
+            .attr('class', d => 'node' + (d.children ? ' node--internal' : ' node--leaf'))
+            .attr('transform', d => `translate(${d.x + 125},${d.y + 30})`)
+            .on('mouseover', function(event, d) {
+                d3.select(this).select('circle')
+                    .attr('r', d.children ? 10 : 7)
+                    .attr('stroke-width', 3);
+            })
+            .on('mouseout', function(event, d) {
+                d3.select(this).select('circle')
+                    .attr('r', d.children ? 8 : 5)
+                    .attr('stroke-width', 2);
+            });
+        
+        // Add circles
+        nodes.append('circle')
+            .attr('r', d => d.children ? 8 : 5)
+            .attr('fill', d => {
+                if (d.children) return '#cfe2ff';
+                if (d.data.type === 'INT_LITERAL') return '#fff3cd';
+                if (d.data.type === 'IDENTIFIER') return '#d1e7dd';
+                if (d.data.type === 'OPERATOR' || d.data.type === 'COMPARATOR') return '#f8d7da';
+                if (d.data.type === 'STRING_LITERAL') return '#cff4fc';
+                if (d.data.type === 'KEYWORD') return '#cfe2ff';
+                return '#fff';
+            })
+            .attr('stroke', '#0d6efd')
+            .attr('stroke-width', 2);
+        
+        // Add text labels (adjusted for vertical layout)
+        nodes.append('text')
+            .attr('dy', d => d.children ? 20 : 0)
+            .attr('dx', d => d.children ? 0 : 15)
+            .attr('text-anchor', d => d.children ? 'middle' : 'start')
+            .attr('class', 'node-label')
+            .text(d => {
+                const value = d.data.name || 'null';
+                return value.length > 20 ? value.substring(0, 17) + '...' : value;
+            });
+        
+        // Add type labels for internal nodes (below the node in vertical layout)
+        nodes.filter(d => d.children)
+            .append('text')
+            .attr('dy', -15)
+            .attr('text-anchor', 'middle')
+            .attr('class', 'node-type')
+            .text(d => `(${d.data.type || 'UNKNOWN'})`);
+        
+        document.getElementById('syntaxAnalysis').style.display = 'block';
+    }
+    
+    function convertASTToD3Hierarchy(node, id = 0) {
+        if (!node) {
+            return { name: 'null', type: 'NULL', id: id++ };
+        }
+        
+        const result = {
+            name: node.value || 'null',
+            type: node.type || 'UNKNOWN',
+            id: id++
+        };
+        
+        if (node.children && node.children.length > 0) {
+            result.children = [];
+            node.children.forEach(child => {
+                if (child && child.value !== null) {
+                    const childData = convertASTToD3Hierarchy(child, id);
+                    result.children.push(childData);
+                    id = childData.id + 1;
+                }
+            });
+            if (result.children.length === 0) {
+                delete result.children;
+            }
+        }
+        
+        return result;
+    }
+    
+    function displaySemanticAnalysis(semanticData) {
+        const variablesList = document.getElementById('variablesList');
+        const errorsList = document.getElementById('semanticErrorsList');
+        
+        // Display variables
+        variablesList.innerHTML = '';
+        if (semanticData.variables && semanticData.variables.length > 0) {
+            semanticData.variables.forEach(variable => {
+                const item = document.createElement('div');
+                item.className = 'variable-item';
+                item.innerHTML = `
+                    <strong>${escapeHtml(variable.name)}</strong> 
+                    <span class="text-muted">(${escapeHtml(variable.type)})</span>
+                    <small class="text-muted d-block">Line ${variable.line}</small>
+                `;
+                variablesList.appendChild(item);
+            });
+        } else {
+            variablesList.innerHTML = '<p class="text-muted">No variables declared</p>';
+        }
+        
+        // Display semantic errors
+        errorsList.innerHTML = '';
+        if (semanticData.errors && semanticData.errors.length > 0) {
+            semanticData.errors.forEach(error => {
+                const item = document.createElement('div');
+                item.className = 'error-message';
+                item.innerHTML = `
+                    <strong>${escapeHtml(error.type)}</strong>: ${escapeHtml(error.message)}
+                    <small class="d-block">Line ${error.line}</small>
+                `;
+                errorsList.appendChild(item);
+            });
+        } else {
+            errorsList.innerHTML = '<p class="text-success"><i class="bi bi-check-circle"></i> No semantic errors found</p>';
+        }
+        
+        document.getElementById('semanticAnalysis').style.display = 'block';
+    }
+    
+    function loadExamples() {
+        const modal = new bootstrap.Modal(document.getElementById('examplesModal'));
+        const examplesList = document.getElementById('examplesList');
+        
+        examplesList.innerHTML = '<div class="text-center"><div class="spinner-border" role="status"><span class="visually-hidden">Loading...</span></div></div>';
+        modal.show();
+        
+        fetch('/examples/')
+            .then(response => response.json())
+            .then(data => {
+                examplesList.innerHTML = '';
+                if (Object.keys(data).length === 0) {
+                    examplesList.innerHTML = '<div class="alert alert-info">No examples found.</div>';
+                } else {
+                    Object.keys(data).forEach(filename => {
+                        const item = document.createElement('a');
+                        item.href = '#';
+                        item.className = 'list-group-item list-group-item-action';
+                        item.innerHTML = `
+                            <div class="d-flex w-100 justify-content-between">
+                                <h6 class="mb-1">${escapeHtml(filename)}</h6>
+                            </div>
+                            <pre class="mb-1"><small>${escapeHtml(data[filename].substring(0, 100))}${data[filename].length > 100 ? '...' : ''}</small></pre>
+                        `;
+                        item.addEventListener('click', function(e) {
+                            e.preventDefault();
+                            editor.setValue(data[filename]);
+                            modal.hide();
+                        });
+                        examplesList.appendChild(item);
+                    });
+                }
+            })
+            .catch(error => {
+                examplesList.innerHTML = `<div class="alert alert-danger">Error loading examples: ${escapeHtml(error.message)}</div>`;
+            });
+    }
+    
+    function escapeHtml(text) {
+        if (text === null || text === undefined) return '';
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+</script>
+{% endblock %}

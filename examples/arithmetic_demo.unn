@@ -1,0 +1,26 @@
+int a = 15;
+int b = 7;
+int add_result = 0;
+int sub_result = 0;
+int mul_result = 0;
+int div_result = 0;
+int mod_result = 0;
+
+write("MATH", 4);
+
+add_result = a + b;
+write(add_result, 2);
+
+sub_result = a - b;
+write(sub_result, 2);
+
+mul_result = a * b;
+write(mul_result, 3);
+
+div_result = a / b;
+write(div_result, 2);
+
+mod_result = a % b;
+write(mod_result, 2);
+
+exit(0);

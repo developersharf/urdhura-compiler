@@ -1,0 +1,12 @@
+int n = 5;
+int result = 1;
+int i = 1;
+
+write("FACTORIAL", 9);
+while(i neq 6){
+  result = result * i;
+  i = i + 1;
+}
+
+write(result, 3);
+exit(0);

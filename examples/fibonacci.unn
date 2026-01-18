@@ -1,0 +1,15 @@
+int a = 0;
+int b = 1;
+int temp = 0;
+int i = 0;
+
+write("FIBONACCI", 10);
+while(i neq 10){
+  write(a, 2);
+  temp = a + b;
+  a = b;
+  b = temp;
+  i = i + 1;
+}
+
+exit(0);

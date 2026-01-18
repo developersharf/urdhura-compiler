@@ -1,0 +1,10 @@
+int i = 10;
+
+write("COUNTDOWN", 9);
+while(i neq 0){
+  write(i, 2);
+  i = i - 1;
+}
+
+write("DONE", 4);
+exit(0);

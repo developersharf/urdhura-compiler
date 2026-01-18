@@ -1,0 +1,11 @@
+int sum = 0;
+int i = 1;
+
+write("SUM", 3);
+while(i neq 11){
+  sum = sum + i;
+  i = i + 1;
+}
+
+write(sum, 3);
+exit(0);
